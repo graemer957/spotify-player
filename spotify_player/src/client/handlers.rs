@@ -13,9 +13,38 @@ use crate::utils::map_join;
 
 use super::ClientRequest;
 
+/// Bounds how often an end-of-track playback refresh is re-sent while it goes unacknowledged.
+///
+/// `progress >= duration` is cleared only by a `GetCurrentPlayback` that lands, so a request that
+/// keeps failing leaves the condition true on every watcher tick. The base sits above a typical
+/// round trip, so a refresh still in flight is not duplicated.
+const PLAYBACK_REFRESH_BACKOFF_BASE: Duration = Duration::from_millis(500);
+const PLAYBACK_REFRESH_BACKOFF_MAX: Duration = Duration::from_secs(32);
+
 struct PlayerEventHandlerState {
     get_context_timer: Instant,
     last_playback_refresh_timer: Instant,
+    end_of_track_refresh_timer: Instant,
+    end_of_track_refresh_attempts: u32,
+}
+
+impl PlayerEventHandlerState {
+    fn end_of_track_refresh_ready(&self) -> bool {
+        match self.end_of_track_refresh_attempts {
+            0 => true,
+            n => {
+                let backoff = PLAYBACK_REFRESH_BACKOFF_BASE
+                    .saturating_mul(1u32 << (n - 1).min(8))
+                    .min(PLAYBACK_REFRESH_BACKOFF_MAX);
+                self.end_of_track_refresh_timer.elapsed() >= backoff
+            }
+        }
+    }
+
+    fn record_end_of_track_refresh(&mut self) {
+        self.end_of_track_refresh_timer = Instant::now();
+        self.end_of_track_refresh_attempts = self.end_of_track_refresh_attempts.saturating_add(1);
+    }
 }
 
 /// starts the client's request handler
@@ -60,6 +89,7 @@ pub async fn start_session_watcher(state: SharedState, client: super::AppClient)
 fn handle_playback_change_event(
     state: &SharedState,
     client_pub: &flume::Sender<ClientRequest>,
+    handler_state: &mut PlayerEventHandlerState,
 ) -> anyhow::Result<()> {
     let player = state.player.read();
     let (playback, id, duration) = match (
@@ -81,7 +111,10 @@ fn handle_playback_change_event(
 
     if let Some(progress) = player.playback_progress() {
         // update the playback when the current track ends
-        if progress >= duration && playback.is_playing {
+        if progress < duration || !playback.is_playing {
+            handler_state.end_of_track_refresh_attempts = 0;
+        } else if handler_state.end_of_track_refresh_ready() {
+            handler_state.record_end_of_track_refresh();
             client_pub.send(ClientRequest::GetCurrentPlayback)?;
         }
     }
@@ -191,7 +224,8 @@ fn handle_player_event(
 ) -> anyhow::Result<()> {
     handle_page_change_event(state, client_pub, handler_state)
         .context("handle page change event")?;
-    handle_playback_change_event(state, client_pub).context("handle playback change event")?;
+    handle_playback_change_event(state, client_pub, handler_state)
+        .context("handle playback change event")?;
 
     Ok(())
 }
@@ -206,6 +240,8 @@ pub fn start_player_event_watcher(state: &SharedState, client_pub: &flume::Sende
     let mut handler_state = PlayerEventHandlerState {
         get_context_timer: Instant::now(),
         last_playback_refresh_timer: Instant::now(),
+        end_of_track_refresh_timer: Instant::now(),
+        end_of_track_refresh_attempts: 0,
     };
 
     loop {
