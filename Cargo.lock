@@ -5937,6 +5937,7 @@ dependencies = [
  "tracing-subscriber",
  "ttl_cache",
  "unicode-bidi",
+ "vergen-gitcl",
  "which 8.0.7",
  "windows 0.101.0",
  "winit",
