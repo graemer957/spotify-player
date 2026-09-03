@@ -15,6 +15,7 @@ use super::{
     PlaylistFolderItem, Rect, Row, SearchFocusState, SharedState, Style, Table, Text, Track,
     UIStateGuard,
 };
+use crate::config::LibraryPane;
 use crate::state::BidiDisplay;
 use crate::ui::utils::to_bidi_string;
 
@@ -438,40 +439,41 @@ pub fn render_library_page(
     // - a saved albums window
     // - a followed artists window
 
+    let visible = configs.app_config.layout.library.visible_panes();
     let chunks = ui
         .orientation
-        .layout([
-            Constraint::Percentage(configs.app_config.layout.library.playlist_percent),
-            Constraint::Percentage(configs.app_config.layout.library.album_percent),
-            Constraint::Percentage(
-                100 - (configs.app_config.layout.library.album_percent
-                    + configs.app_config.layout.library.playlist_percent),
-            ),
-        ])
+        .layout(
+            configs
+                .app_config
+                .layout
+                .library
+                .visible_percents()
+                .into_iter()
+                .map(Constraint::Percentage)
+                .collect::<Vec<_>>(),
+        )
         .split(rect);
 
-    let playlist_rect = construct_and_render_block(
-        "Playlists",
-        &ui.theme,
-        match ui.orientation {
-            Orientation::Horizontal => Borders::TOP | Borders::LEFT | Borders::BOTTOM,
-            Orientation::Vertical => Borders::ALL,
-        },
-        frame,
-        chunks[0],
-    );
-    let album_rect = construct_and_render_block(
-        "Albums",
-        &ui.theme,
-        match ui.orientation {
-            Orientation::Horizontal => Borders::TOP | Borders::LEFT | Borders::BOTTOM,
-            Orientation::Vertical => Borders::ALL,
-        },
-        frame,
-        chunks[1],
-    );
-    let artist_rect =
-        construct_and_render_block("Artists", &ui.theme, Borders::ALL, frame, chunks[2]);
+    let mut playlist_rect = None;
+    let mut album_rect = None;
+    let mut artist_rect = None;
+    for (i, pane) in visible.iter().enumerate() {
+        // Laid out horizontally, only the rightmost pane draws its right border.
+        let borders = match ui.orientation {
+            Orientation::Horizontal if i + 1 < visible.len() => {
+                Borders::TOP | Borders::LEFT | Borders::BOTTOM
+            }
+            _ => Borders::ALL,
+        };
+        let (title, slot) = match pane {
+            LibraryPane::Playlists => ("Playlists", &mut playlist_rect),
+            LibraryPane::Albums => ("Albums", &mut album_rect),
+            LibraryPane::Artists => ("Artists", &mut artist_rect),
+        };
+        *slot = Some(construct_and_render_block(
+            title, &ui.theme, borders, frame, chunks[i],
+        ));
+    }
 
     // 3. Construct the page's widgets
     // Construct the playlist window
@@ -536,27 +538,33 @@ pub fn render_library_page(
         return;
     };
 
-    utils::render_list_window(
-        frame,
-        playlist_list,
-        playlist_rect,
-        n_playlists,
-        &mut page_state.playlist_list,
-    );
-    utils::render_list_window(
-        frame,
-        album_list,
-        album_rect,
-        n_albums,
-        &mut page_state.saved_album_list,
-    );
-    utils::render_list_window(
-        frame,
-        artist_list,
-        artist_rect,
-        n_artists,
-        &mut page_state.followed_artist_list,
-    );
+    if let Some(rect) = playlist_rect {
+        utils::render_list_window(
+            frame,
+            playlist_list,
+            rect,
+            n_playlists,
+            &mut page_state.playlist_list,
+        );
+    }
+    if let Some(rect) = album_rect {
+        utils::render_list_window(
+            frame,
+            album_list,
+            rect,
+            n_albums,
+            &mut page_state.saved_album_list,
+        );
+    }
+    if let Some(rect) = artist_rect {
+        utils::render_list_window(
+            frame,
+            artist_list,
+            rect,
+            n_artists,
+            &mut page_state.followed_artist_list,
+        );
+    }
 }
 
 pub fn render_browse_page(

@@ -235,6 +235,61 @@ pub struct LayoutConfig {
 pub struct LibraryLayoutConfig {
     pub playlist_percent: u16,
     pub album_percent: u16,
+    pub panes: Vec<LibraryPane>,
+}
+
+/// A window on the library page.
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryPane {
+    Playlists,
+    Albums,
+    Artists,
+}
+config_parser_impl!(LibraryPane);
+
+pub const ALL_LIBRARY_PANES: [LibraryPane; 3] = [
+    LibraryPane::Playlists,
+    LibraryPane::Albums,
+    LibraryPane::Artists,
+];
+
+impl LibraryLayoutConfig {
+    /// The panes to render, in page order. An empty list means every pane.
+    pub fn visible_panes(&self) -> Vec<LibraryPane> {
+        if self.panes.is_empty() {
+            return ALL_LIBRARY_PANES.to_vec();
+        }
+        ALL_LIBRARY_PANES
+            .into_iter()
+            .filter(|p| self.panes.contains(p))
+            .collect()
+    }
+
+    pub fn shows(&self, pane: LibraryPane) -> bool {
+        self.visible_panes().contains(&pane)
+    }
+
+    /// Share of the page each visible pane takes, renormalised to sum to 100 so that
+    /// hiding a pane widens the rest rather than leaving a gap.
+    pub fn visible_percents(&self) -> Vec<u16> {
+        let raw: Vec<u16> = self
+            .visible_panes()
+            .into_iter()
+            .map(|p| match p {
+                LibraryPane::Playlists => self.playlist_percent,
+                LibraryPane::Albums => self.album_percent,
+                LibraryPane::Artists => {
+                    100u16.saturating_sub(self.playlist_percent + self.album_percent)
+                }
+            })
+            .collect();
+        let total: u16 = raw.iter().sum();
+        if total == 0 {
+            let n = u16::try_from(raw.len()).unwrap_or(1).max(1);
+            return vec![100 / n; raw.len()];
+        }
+        raw.iter().map(|p| p * 100 / total).collect()
+    }
 }
 
 #[allow(dead_code)]
@@ -423,6 +478,7 @@ impl Default for LayoutConfig {
             library: LibraryLayoutConfig {
                 playlist_percent: 40,
                 album_percent: 40,
+                panes: ALL_LIBRARY_PANES.to_vec(),
             },
             playback_window_position: Position::Top,
             playback_window_height: 6,

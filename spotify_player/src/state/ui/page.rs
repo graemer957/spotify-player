@@ -254,9 +254,42 @@ impl LibraryPageUIState {
             playlist_list: ListState::default(),
             saved_album_list: ListState::default(),
             followed_artist_list: ListState::default(),
-            focus: LibraryFocusState::Playlists,
+            focus: LibraryFocusState::first_visible(),
             playlist_folder_id: 0,
         }
+    }
+}
+
+impl LibraryFocusState {
+    fn pane(self) -> crate::config::LibraryPane {
+        match self {
+            Self::Playlists => crate::config::LibraryPane::Playlists,
+            Self::SavedAlbums => crate::config::LibraryPane::Albums,
+            Self::FollowedArtists => crate::config::LibraryPane::Artists,
+        }
+    }
+
+    fn is_visible(self) -> bool {
+        crate::config::get_config()
+            .app_config
+            .layout
+            .library
+            .shows(self.pane())
+    }
+
+    /// The first pane the layout renders.
+    pub fn first_visible() -> Self {
+        let configs = crate::config::get_config();
+        for pane in crate::config::ALL_LIBRARY_PANES {
+            if configs.app_config.layout.library.shows(pane) {
+                return match pane {
+                    crate::config::LibraryPane::Playlists => Self::Playlists,
+                    crate::config::LibraryPane::Albums => Self::SavedAlbums,
+                    crate::config::LibraryPane::Artists => Self::FollowedArtists,
+                };
+            }
+        }
+        Self::Playlists
     }
 }
 
@@ -360,7 +393,15 @@ impl Focusable for PageState {
             Self::Library {
                 state: LibraryPageUIState { focus, .. },
                 ..
-            } => focus.next(),
+            } => {
+                // Cycle past panes the layout hides, so focus only lands on a rendered window.
+                for _ in 0..crate::config::ALL_LIBRARY_PANES.len() {
+                    focus.next();
+                    if focus.is_visible() {
+                        break;
+                    }
+                }
+            }
             Self::Context {
                 state: Some(ContextPageUIState::Artist { focus, .. }),
                 ..
@@ -383,7 +424,15 @@ impl Focusable for PageState {
             Self::Library {
                 state: LibraryPageUIState { focus, .. },
                 ..
-            } => focus.previous(),
+            } => {
+                // Cycle past panes the layout hides, so focus only lands on a rendered window.
+                for _ in 0..crate::config::ALL_LIBRARY_PANES.len() {
+                    focus.previous();
+                    if focus.is_visible() {
+                        break;
+                    }
+                }
+            }
             Self::Context {
                 state: Some(ContextPageUIState::Artist { focus, .. }),
                 ..
