@@ -220,7 +220,10 @@ impl AppClient {
     /// integrated player, or the player rejected the load.
     #[cfg(feature = "streaming")]
     async fn restore_context_playback(&self, state: &SharedState, device_id: &str) -> bool {
-        use librespot_connect::{LoadRequest, LoadRequestOptions, PlayingTrack};
+        use librespot_connect::{
+            LoadContextOptions, LoadRequest, LoadRequestOptions, Options, PlayingTrack,
+        };
+        use rspotify::model::RepeatState;
 
         let Some(recorded) = state.player.read().context_playback.clone() else {
             return false;
@@ -236,17 +239,24 @@ impl AppClient {
 
         let seek_to = u32::try_from(recorded.position.num_milliseconds()).unwrap_or_default();
         tracing::info!(
-            "Restoring playback of {} in {} at {seek_to}ms (playing={})",
+            "Restoring playback of {} in {} at {seek_to}ms (playing={}, repeat={:?}, shuffle={})",
             recorded.playable_id.uri(),
             recorded.context_id.uri(),
-            recorded.is_playing
+            recorded.is_playing,
+            recorded.repeat_state,
+            recorded.shuffle_state
         );
+        // Loading resets the player's repeat and shuffle, so they are passed back in.
         let request = LoadRequest::from_context_uri(
             recorded.context_id.uri(),
             LoadRequestOptions {
                 start_playing: recorded.is_playing,
                 seek_to,
-                context_options: None,
+                context_options: Some(LoadContextOptions::Options(Options {
+                    shuffle: recorded.shuffle_state,
+                    repeat: recorded.repeat_state == RepeatState::Context,
+                    repeat_track: recorded.repeat_state == RepeatState::Track,
+                })),
                 playing_track: Some(PlayingTrack::Uri(recorded.playable_id.uri())),
             },
         );
