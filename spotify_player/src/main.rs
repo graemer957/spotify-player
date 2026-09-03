@@ -298,6 +298,11 @@ fn main() -> Result<()> {
             init_logging(log_folder, log_buffer.clone())
                 .context("failed to initialize application's logging")?;
 
+            tracing::info!(
+                "Build: {} ({})",
+                env!("CARGO_PKG_VERSION"),
+                utils::build_commit()
+            );
             // log the application's configurations
             tracing::info!("Configurations: {:?}", config::get_config());
 
