@@ -181,6 +181,13 @@ impl AppClient {
                     };
 
                     if let Some(id) = id {
+                        #[cfg(feature = "streaming")]
+                        if client.restore_context_playback(&state, &id).await {
+                            state.player.write().buffered_playback = None;
+                            client.update_playback(&state);
+                            break;
+                        }
+
                         tracing::info!("Trying to connect to device (id={id}, resume={resume})");
                         if let Err(err) = client.transfer_playback(&id, Some(false)).await {
                             tracing::warn!("Connection failed (device_id={id}): {err:#}");
@@ -204,6 +211,51 @@ impl AppClient {
                 }
             }
         });
+    }
+
+    /// Load the recorded context playback onto the integrated player, at its recorded
+    /// position and play state.
+    ///
+    /// Returns `false` when there is nothing recorded, `device_id` is not this process's
+    /// integrated player, or the player rejected the load.
+    #[cfg(feature = "streaming")]
+    async fn restore_context_playback(&self, state: &SharedState, device_id: &str) -> bool {
+        use librespot_connect::{LoadRequest, LoadRequestOptions, PlayingTrack};
+
+        let Some(recorded) = state.player.read().context_playback.clone() else {
+            return false;
+        };
+        if self.spotify.session().await.device_id() != device_id {
+            return false;
+        }
+
+        let stream_conn = self.stream_conn.lock();
+        let Some(spirc) = stream_conn.as_ref() else {
+            return false;
+        };
+
+        let seek_to = u32::try_from(recorded.position.num_milliseconds()).unwrap_or_default();
+        tracing::info!(
+            "Restoring playback of {} in {} at {seek_to}ms (playing={})",
+            recorded.playable_id.uri(),
+            recorded.context_id.uri(),
+            recorded.is_playing
+        );
+        let request = LoadRequest::from_context_uri(
+            recorded.context_id.uri(),
+            LoadRequestOptions {
+                start_playing: recorded.is_playing,
+                seek_to,
+                context_options: None,
+                playing_track: Some(PlayingTrack::Uri(recorded.playable_id.uri())),
+            },
+        );
+        // A `Load` is dropped while the device is inactive, so activate first.
+        if let Err(err) = spirc.activate().and_then(|()| spirc.load(request)) {
+            tracing::warn!("Failed to restore playback on the integrated player: {err:#}");
+            return false;
+        }
+        true
     }
 
     /// Create a new client session
@@ -1675,6 +1727,7 @@ impl AppClient {
 
             player.playback = playback;
             player.playback_last_updated_time = Some(std::time::Instant::now());
+            player.record_context_playback();
 
             let curr_item = player.currently_playing();
 
