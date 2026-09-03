@@ -117,9 +117,17 @@ async fn start_app(state: &state::SharedState) -> Result<()> {
         .context("initialize new Spotify session")?;
 
     // request user data
+    let library = &config::get_config().app_config.layout.library;
     client_pub.send(client::ClientRequest::GetCurrentUser)?;
-    client_pub.send(client::ClientRequest::GetUserPlaylists)?;
-    client_pub.send(client::ClientRequest::GetUserFollowedArtists)?;
+    // Every other consumer of playlists and followed artists re-requests them first, so the
+    // library panes are the only thing this eager fetch serves.
+    if library.shows(config::LibraryPane::Playlists) {
+        client_pub.send(client::ClientRequest::GetUserPlaylists)?;
+    }
+    if library.shows(config::LibraryPane::Artists) {
+        client_pub.send(client::ClientRequest::GetUserFollowedArtists)?;
+    }
+    // `command.rs` reads the saved-album cache to build the actions menu without refetching.
     client_pub.send(client::ClientRequest::GetUserSavedAlbums)?;
     client_pub.send(client::ClientRequest::GetContext(state::ContextId::Tracks(
         state::USER_LIKED_TRACKS_ID.to_owned(),
