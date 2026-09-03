@@ -166,7 +166,11 @@ pub fn init_cli() -> anyhow::Result<clap::Command> {
     let default_config_folder = config::get_config_folder_path()?;
 
     let cmd = clap::Command::new(env!("CARGO_PKG_NAME"))
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            crate::utils::build_commit()
+        ))
         .about(env!("CARGO_PKG_DESCRIPTION"))
         .author(env!("CARGO_PKG_AUTHORS"))
         .subcommand(commands::init_get_subcommand())

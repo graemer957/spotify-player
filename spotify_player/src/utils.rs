@@ -1,5 +1,16 @@
 use std::borrow::Cow;
 
+/// The commit this binary was built from, suffixed `-dirty` when the tree had uncommitted
+/// changes. `build.rs` supplies both values.
+pub fn build_commit() -> String {
+    let sha = env!("VERGEN_GIT_SHA");
+    if env!("VERGEN_GIT_DIRTY") == "true" {
+        format!("{sha}-dirty")
+    } else {
+        sha.to_string()
+    }
+}
+
 /// formats a time duration into a "{minutes}:{seconds}" format
 pub fn format_duration(duration: &chrono::Duration) -> String {
     let secs = duration.num_seconds();
