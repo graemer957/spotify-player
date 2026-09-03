@@ -15,6 +15,8 @@ pub struct ContextPlayback {
     pub playable_id: PlayableId<'static>,
     pub position: chrono::Duration,
     pub is_playing: bool,
+    pub repeat_state: rspotify::model::RepeatState,
+    pub shuffle_state: bool,
 }
 
 /// Player state
@@ -153,6 +155,8 @@ impl PlayerState {
                     playable_id,
                     position: playback.progress.unwrap_or_default(),
                     is_playing: playback.is_playing,
+                    repeat_state: playback.repeat_state,
+                    shuffle_state: playback.shuffle_state,
                 });
             }
             None => {
@@ -202,8 +206,8 @@ mod tests {
                 "is_restricted": false, "name": "device", "type": "Computer",
                 "volume_percent": 50
             },
-            "repeat_state": "off",
-            "shuffle_state": false,
+            "repeat_state": "context",
+            "shuffle_state": true,
             "context": context,
             "timestamp": 0,
             "progress_ms": progress_ms,
@@ -238,6 +242,8 @@ mod tests {
         assert_eq!(recorded.playable_id.id(), TRACK_A);
         assert_eq!(recorded.position.num_milliseconds(), 231_000);
         assert!(!recorded.is_playing);
+        assert_eq!(recorded.repeat_state, rspotify::model::RepeatState::Context);
+        assert!(recorded.shuffle_state);
     }
 
     #[test]
