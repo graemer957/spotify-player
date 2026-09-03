@@ -18,18 +18,30 @@ pub struct Copyright {
 /// Simplified show object
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SimplifiedShow {
+    #[serde(default)]
     pub available_markets: Vec<String>,
+    #[serde(default)]
     pub copyrights: Vec<Copyright>,
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub explicit: bool,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub href: String,
     pub id: ShowId<'static>,
+    #[serde(default)]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub is_externally_hosted: Option<bool>,
+    #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
     pub media_type: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub publisher: String,
 }
 
@@ -49,19 +61,31 @@ pub struct Show {
 /// Full show object
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FullShow {
+    #[serde(default)]
     pub available_markets: Vec<String>,
+    #[serde(default)]
     pub copyrights: Vec<Copyright>,
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub explicit: bool,
     pub episodes: Page<SimplifiedEpisode>,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub href: String,
     pub id: ShowId<'static>,
+    #[serde(default)]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub is_externally_hosted: Option<bool>,
+    #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
     pub media_type: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub publisher: String,
 }
 

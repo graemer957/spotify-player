@@ -18,13 +18,20 @@ pub struct SimplifiedArtist {
 /// Full Artist Object
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FullArtist {
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub followers: Followers,
+    #[serde(default)]
     pub genres: Vec<String>,
+    #[serde(default)]
     pub href: String,
     pub id: ArtistId<'static>,
+    #[serde(default)]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub popularity: u32,
 }
 

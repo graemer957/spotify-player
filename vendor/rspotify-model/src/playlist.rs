@@ -31,33 +31,48 @@ where
 /// Simplified playlist object
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SimplifiedPlaylist {
+    #[serde(default)]
     pub collaborative: bool,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub href: String,
     pub id: PlaylistId<'static>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
     pub owner: PublicUser,
+    #[serde(default)]
     pub public: Option<bool>,
+    #[serde(default)]
     pub snapshot_id: String,
+    #[serde(default)]
     pub tracks: PlaylistTracksRef,
 }
 
 /// Full playlist object
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FullPlaylist {
+    #[serde(default)]
     pub collaborative: bool,
+    #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub followers: Followers,
+    #[serde(default)]
     pub href: String,
     pub id: PlaylistId<'static>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
     pub owner: PublicUser,
+    #[serde(default)]
     pub public: Option<bool>,
+    #[serde(default)]
     pub snapshot_id: String,
     pub tracks: Page<PlaylistItem>,
 }
