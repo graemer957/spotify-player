@@ -116,7 +116,9 @@ pub fn render_playback_window(
             };
 
             if let Some(ref playback) = player.buffered_playback {
-                let playback_text = construct_playback_text(ui, state, item, playback);
+                let context = player.playing_context_id();
+                let playback_text =
+                    construct_playback_text(ui, state, item, playback, context.as_ref());
                 let playback_desc = Paragraph::new(playback_text);
                 frame.render_widget(playback_desc, metadata_rect);
             }
@@ -226,6 +228,7 @@ fn construct_playback_text(
     state: &SharedState,
     playable: &rspotify::model::PlayableItem,
     playback: &PlaybackMetadata,
+    context: Option<&crate::state::ContextId>,
 ) -> Text<'static> {
     // Construct a "styled" text (`playback_text`) from playback's data
     // based on a user-configurable format string (app_config.playback_format)
@@ -356,7 +359,19 @@ fn construct_playback_text(
                 }
             },
             "{metadata}" => {
-                let repeat_value = <&'static str>::from(playback.repeat_state).to_string();
+                let repeat_value = if playback.repeat_state == rspotify::model::RepeatState::Context
+                {
+                    match context {
+                        Some(crate::state::ContextId::Playlist(_)) => "playlist",
+                        Some(crate::state::ContextId::Album(_)) => "album",
+                        Some(crate::state::ContextId::Artist(_)) => "artist",
+                        Some(crate::state::ContextId::Show(_)) => "show",
+                        Some(crate::state::ContextId::Tracks(_)) | None => "context",
+                    }
+                    .to_string()
+                } else {
+                    <&'static str>::from(playback.repeat_state).to_string()
+                };
 
                 let volume_value = if let Some(volume) = playback.mute_state {
                     format!("{volume}% (muted)")
