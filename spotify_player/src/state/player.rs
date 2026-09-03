@@ -1,7 +1,21 @@
 use super::model::{
-    AlbumId, ArtistId, ContextId, Device, PlaybackMetadata, PlaylistId, ShowId, TracksId,
+    AlbumId, ArtistId, ContextId, Device, PlayableId, PlaybackMetadata, PlaylistId, ShowId,
+    TracksId,
 };
 use super::queue::CustomQueue;
+
+/// The playback last reported with a Spotify-tracked context.
+///
+/// Spotify forgets a session's context after it sits idle, and `librespot` then rebuilds the
+/// queue from the bare current track. This is the app's own record of what was playing, kept
+/// so a new session can restore the context and position that Spotify no longer has.
+#[derive(Clone, Debug)]
+pub struct ContextPlayback {
+    pub context_id: ContextId,
+    pub playable_id: PlayableId<'static>,
+    pub position: chrono::Duration,
+    pub is_playing: bool,
+}
 
 /// Player state
 #[derive(Default, Debug)]
@@ -13,6 +27,7 @@ pub struct PlayerState {
     /// A buffered state to speedup the feedback of playback metadata update to user
     // Related issue: https://github.com/aome510/spotify-player/issues/109
     pub buffered_playback: Option<PlaybackMetadata>,
+    pub context_playback: Option<ContextPlayback>,
 
     pub queue: Option<rspotify::model::CurrentUserQueue>,
 
@@ -82,24 +97,7 @@ impl PlayerState {
     pub fn playing_context_id(&self) -> Option<ContextId> {
         match self.playback {
             Some(ref playback) => match playback.context {
-                Some(ref context) => {
-                    let uri = crate::utils::parse_uri(&context.uri);
-                    match context._type {
-                        rspotify::model::Type::Playlist => Some(ContextId::Playlist(
-                            PlaylistId::from_uri(&uri).ok()?.into_static(),
-                        )),
-                        rspotify::model::Type::Album => Some(ContextId::Album(
-                            AlbumId::from_uri(&uri).ok()?.into_static(),
-                        )),
-                        rspotify::model::Type::Artist => Some(ContextId::Artist(
-                            ArtistId::from_uri(&uri).ok()?.into_static(),
-                        )),
-                        rspotify::model::Type::Show => {
-                            Some(ContextId::Show(ShowId::from_uri(&uri).ok()?.into_static()))
-                        }
-                        _ => None,
-                    }
-                }
+                Some(_) => self.spotify_context_id(),
                 None => self
                     .custom_queue
                     .as_ref()
@@ -112,5 +110,165 @@ impl PlayerState {
             },
             None => None,
         }
+    }
+
+    /// The context Spotify itself reports for the current playback.
+    fn spotify_context_id(&self) -> Option<ContextId> {
+        let context = self.playback.as_ref()?.context.as_ref()?;
+        let uri = crate::utils::parse_uri(&context.uri);
+        match context._type {
+            rspotify::model::Type::Playlist => Some(ContextId::Playlist(
+                PlaylistId::from_uri(&uri).ok()?.into_static(),
+            )),
+            rspotify::model::Type::Album => Some(ContextId::Album(
+                AlbumId::from_uri(&uri).ok()?.into_static(),
+            )),
+            rspotify::model::Type::Artist => Some(ContextId::Artist(
+                ArtistId::from_uri(&uri).ok()?.into_static(),
+            )),
+            rspotify::model::Type::Show => {
+                Some(ContextId::Show(ShowId::from_uri(&uri).ok()?.into_static()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Record the current playback as the context to restore from.
+    ///
+    /// A playback without a context keeps the record while it is for the same item: that is
+    /// what a queue rebuilt by `librespot` from a forgotten context looks like. A different
+    /// item without a context is a deliberate change of playback and clears it.
+    pub fn record_context_playback(&mut self) {
+        let Some(playback) = self.playback.as_ref() else {
+            return;
+        };
+        let Some(playable_id) = playback.item.as_ref().and_then(playable_id) else {
+            return;
+        };
+
+        match self.spotify_context_id() {
+            Some(context_id) => {
+                self.context_playback = Some(ContextPlayback {
+                    context_id,
+                    playable_id,
+                    position: playback.progress.unwrap_or_default(),
+                    is_playing: playback.is_playing,
+                });
+            }
+            None => {
+                if self
+                    .context_playback
+                    .as_ref()
+                    .is_some_and(|p| p.playable_id != playable_id)
+                {
+                    self.context_playback = None;
+                }
+            }
+        }
+    }
+}
+
+fn playable_id(item: &rspotify::model::PlayableItem) -> Option<PlayableId<'static>> {
+    match item {
+        rspotify::model::PlayableItem::Track(track) => track.id.clone().map(PlayableId::Track),
+        rspotify::model::PlayableItem::Episode(episode) => {
+            Some(PlayableId::Episode(episode.id.clone()))
+        }
+        rspotify::model::PlayableItem::Unknown(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rspotify::prelude::Id;
+
+    const ALBUM: &str = "spotify:album:0W7hnvv5WZKfBAHiv4rAK6";
+    const TRACK_A: &str = "2B4JRUBFEDefAxHl89zl8m";
+    const TRACK_B: &str = "488DyPi7XyhYa3GvYxL3ds";
+
+    fn playback(
+        track_id: &str,
+        context_uri: Option<&str>,
+        progress_ms: u64,
+        is_playing: bool,
+    ) -> rspotify::model::CurrentPlaybackContext {
+        let context = context_uri.map(
+            |uri| serde_json::json!({"uri": uri, "href": "", "external_urls": {}, "type": "album"}),
+        );
+        serde_json::from_value(serde_json::json!({
+            "device": {
+                "id": "device", "is_active": true, "is_private_session": false,
+                "is_restricted": false, "name": "device", "type": "Computer",
+                "volume_percent": 50
+            },
+            "repeat_state": "off",
+            "shuffle_state": false,
+            "context": context,
+            "timestamp": 0,
+            "progress_ms": progress_ms,
+            "is_playing": is_playing,
+            "item": {
+                "album": {}, "artists": [], "disc_number": 1, "duration_ms": 1000,
+                "explicit": false, "external_urls": {}, "href": null, "id": track_id,
+                "is_local": false, "name": "track", "preview_url": null,
+                "track_number": 1, "type": "track"
+            },
+            "currently_playing_type": "track",
+            "actions": {"disallows": {}}
+        }))
+        .expect("fixture matches rspotify's playback model")
+    }
+
+    fn state_after(playbacks: &[rspotify::model::CurrentPlaybackContext]) -> PlayerState {
+        let mut state = PlayerState::default();
+        for playback in playbacks {
+            state.playback = Some(playback.clone());
+            state.record_context_playback();
+        }
+        state
+    }
+
+    #[test]
+    fn records_playback_with_context() {
+        let state = state_after(&[playback(TRACK_A, Some(ALBUM), 231_000, false)]);
+
+        let recorded = state.context_playback.expect("recorded");
+        assert_eq!(recorded.context_id.uri(), ALBUM);
+        assert_eq!(recorded.playable_id.id(), TRACK_A);
+        assert_eq!(recorded.position.num_milliseconds(), 231_000);
+        assert!(!recorded.is_playing);
+    }
+
+    #[test]
+    fn keeps_record_when_same_item_loses_its_context() {
+        let state = state_after(&[
+            playback(TRACK_A, Some(ALBUM), 231_000, false),
+            playback(TRACK_A, None, 0, true),
+        ]);
+
+        let recorded = state.context_playback.expect("recorded");
+        assert_eq!(recorded.context_id.uri(), ALBUM);
+        assert_eq!(recorded.position.num_milliseconds(), 231_000);
+        assert!(!recorded.is_playing);
+    }
+
+    #[test]
+    fn clears_record_when_a_different_item_plays_without_context() {
+        let state = state_after(&[
+            playback(TRACK_A, Some(ALBUM), 231_000, false),
+            playback(TRACK_B, None, 0, true),
+        ]);
+
+        assert!(state.context_playback.is_none());
+    }
+
+    #[test]
+    fn ignores_absent_playback() {
+        let mut state = state_after(&[playback(TRACK_A, Some(ALBUM), 231_000, false)]);
+        state.playback = None;
+        state.record_context_playback();
+
+        assert!(state.context_playback.is_some());
     }
 }
