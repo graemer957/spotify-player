@@ -1,0 +1,26 @@
+[package]
+name = "spotify-player-rspotify-model"
+version = "0.16.2"
+authors = [
+    "Ramsay Leung <ramsayleung@gmail.com>",
+    "Mario Ortiz Manero <marioortizmanero@gmail.com>"
+]
+license = "MIT"
+description = "Model for RSpotify (fork maintained for spotify-player)"
+repository = "https://github.com/aome510/rspotify"
+keywords = ["spotify", "api", "rspotify"]
+categories = ["api-bindings", "multimedia::audio"]
+edition = "2018"
+rust-version = "1.88"
+readme = "../README.md"
+
+[lib]
+name = "rspotify_model"
+
+[dependencies]
+chrono = { version = "0.4.19", features = ["serde"] }
+serde = { version = "1.0.130", features = ["derive"] }
+serde_json = "1.0.67"
+strum = { version = "0.27.1", features = ["derive"] }
+thiserror = "2.0.9"
+whichever = "0.10.2"
