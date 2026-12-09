@@ -23,5 +23,7 @@ missing_errors_doc = { level = "allow", priority = 20 }
 similar_names = { level = "allow", priority = 20 }
 too_many_lines = { level = "allow", priority = 20 }
 
+# Vendored copy of the published crate with `#[serde(default)]` on fields Spotify
+# omits from responses to apps in default quota mode.
 [patch.crates-io]
 rspotify-model = { path = "vendor/rspotify-model" }

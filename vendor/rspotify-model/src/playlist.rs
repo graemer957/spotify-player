@@ -28,15 +28,20 @@ where
 
 #[derive(Deserialize)]
 struct SimplifiedPlaylistShadow {
+    #[serde(default)]
     pub collaborative: bool,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub href: String,
     pub id: PlaylistId<'static>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
     pub owner: PublicUser,
     pub public: Option<bool>,
+    #[serde(default)]
     pub snapshot_id: String,
     #[serde(default)]
     pub items: Option<PlaylistTracksRef>,
@@ -100,17 +105,23 @@ pub struct SimplifiedPlaylist {
 
 #[derive(Deserialize)]
 struct FullPlaylistShadow {
+    #[serde(default)]
     pub collaborative: bool,
     pub description: Option<String>,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub followers: Followers,
+    #[serde(default)]
     pub href: String,
     pub id: PlaylistId<'static>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
     pub owner: PublicUser,
     pub public: Option<bool>,
+    #[serde(default)]
     pub snapshot_id: String,
     #[serde(default)]
     pub items: Option<Page<PlaylistItem>>,

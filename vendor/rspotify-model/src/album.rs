@@ -20,6 +20,7 @@ pub struct SimplifiedAlbum {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album_group: Option<String>,
     pub album_type: Option<String>,
+    #[serde(default)]
     pub artists: Vec<SimplifiedArtist>,
     #[deprecated(
         since = "0.16.0",
@@ -27,10 +28,13 @@ pub struct SimplifiedAlbum {
     )]
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub available_markets: Vec<String>,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
     pub href: Option<String>,
     pub id: Option<AlbumId<'static>>,
+    #[serde(default)]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
@@ -43,6 +47,7 @@ pub struct SimplifiedAlbum {
 /// Full Album Object
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FullAlbum {
+    #[serde(default)]
     pub artists: Vec<SimplifiedArtist>,
     pub album_type: AlbumType,
     #[deprecated(
@@ -50,13 +55,20 @@ pub struct FullAlbum {
         note = "Spotify has removed this field. See https://github.com/ramsayleung/rspotify/issues/550"
     )]
     pub available_markets: Option<Vec<String>>,
+    #[serde(default)]
     pub copyrights: Vec<Copyright>,
+    #[serde(default)]
     pub external_ids: HashMap<String, String>,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub genres: Vec<String>,
+    #[serde(default)]
     pub href: String,
     pub id: AlbumId<'static>,
+    #[serde(default)]
     pub images: Vec<Image>,
+    #[serde(default)]
     pub name: String,
     #[deprecated(
         since = "0.16.0",
@@ -64,6 +76,7 @@ pub struct FullAlbum {
     )]
     #[serde(default)]
     pub popularity: u32,
+    #[serde(default)]
     pub release_date: String,
     pub release_date_precision: DatePrecision,
     pub tracks: Page<SimplifiedTrack>,

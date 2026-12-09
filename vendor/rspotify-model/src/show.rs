@@ -24,16 +24,25 @@ pub struct SimplifiedShow {
     )]
     #[serde(default)]
     pub available_markets: Vec<String>,
+    #[serde(default)]
     pub copyrights: Vec<Copyright>,
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub explicit: bool,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub href: String,
     pub id: ShowId<'static>,
+    #[serde(default)]
     pub images: Vec<Image>,
     pub is_externally_hosted: Option<bool>,
+    #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
     pub media_type: String,
+    #[serde(default)]
     pub name: String,
     #[deprecated(
         since = "0.16.0",
@@ -65,17 +74,26 @@ pub struct FullShow {
     )]
     #[serde(default)]
     pub available_markets: Vec<String>,
+    #[serde(default)]
     pub copyrights: Vec<Copyright>,
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub explicit: bool,
     pub episodes: Page<SimplifiedEpisode>,
+    #[serde(default)]
     pub external_urls: HashMap<String, String>,
+    #[serde(default)]
     pub href: String,
     pub id: ShowId<'static>,
+    #[serde(default)]
     pub images: Vec<Image>,
     pub is_externally_hosted: Option<bool>,
+    #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
     pub media_type: String,
+    #[serde(default)]
     pub name: String,
     #[deprecated(
         since = "0.16.0",
