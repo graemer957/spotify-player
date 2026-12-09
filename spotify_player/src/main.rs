@@ -6,6 +6,7 @@ mod config;
 mod event;
 mod key;
 mod log_layer;
+mod log_retention;
 #[cfg(feature = "media-control")]
 mod media_control;
 mod playlist_folders;
@@ -60,6 +61,19 @@ fn init_logging(
         .with(fmt_layer)
         .with(buffer_layer)
         .init();
+
+    let pruned = log_retention::prune_old_logs(
+        log_folder,
+        log_retention::LOG_RETENTION,
+        std::time::SystemTime::now(),
+    );
+    if pruned > 0 {
+        tracing::info!(
+            pruned,
+            retention_days = log_retention::LOG_RETENTION_DAYS,
+            "Pruned old log files"
+        );
+    }
 
     // initialize the application's panic backtrace
     let backtrace_file = std::fs::File::create(log_folder.join(format!("{log_prefix}.backtrace")))
