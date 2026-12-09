@@ -1,4 +1,8 @@
-use crate::{client::AppClient, config, state::SharedState};
+use crate::{
+    client::AppClient,
+    config,
+    state::{IntegratedPlayerHalt, SharedState},
+};
 use anyhow::Context;
 use librespot_connect::{ConnectConfig, Spirc};
 use librespot_core::authentication::Credentials;
@@ -45,6 +49,51 @@ compile_error!("Streaming feature is enabled but no audio backend has been selec
     gstreamer-backend
 For more information, visit https://github.com/aome510/spotify-player?tab=readme-ov-file#streaming
 ");
+
+/// How many tracks in a row `librespot` may fail to load before the app stops the integrated player.
+///
+/// On a failed load `librespot` marks the track unavailable and loads the next one at once,
+/// paused or not. When every load fails (an outage, or its own rate limiter refusing with a
+/// zero-second wait) it cycles through the queue thousands of times a second, logging each skip,
+/// so stopping the player is the only way to end it.
+const UNAVAILABLE_STREAK_LIMIT: u32 = 5;
+
+/// What one player event means for the run of tracks that failed to load.
+#[derive(Debug, PartialEq, Eq)]
+enum StreakSignal {
+    /// The run just reached `UNAVAILABLE_STREAK_LIMIT`: stop the player.
+    Trip,
+    /// A track loaded or started playing, so any run is over.
+    Reset,
+    Unchanged,
+}
+
+/// Counts the tracks `librespot` failed to load in a row.
+#[derive(Debug, Default)]
+struct UnavailableStreak {
+    count: u32,
+}
+
+impl UnavailableStreak {
+    /// Records `event`, signalling a trip only once per run.
+    fn record(&mut self, event: &player::PlayerEvent) -> StreakSignal {
+        match event {
+            player::PlayerEvent::Unavailable { .. } => {
+                self.count = self.count.saturating_add(1);
+                if self.count == UNAVAILABLE_STREAK_LIMIT {
+                    StreakSignal::Trip
+                } else {
+                    StreakSignal::Unchanged
+                }
+            }
+            player::PlayerEvent::TrackChanged { .. } | player::PlayerEvent::Playing { .. } => {
+                self.count = 0;
+                StreakSignal::Reset
+            }
+            _ => StreakSignal::Unchanged,
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 enum PlayerEvent {
@@ -232,7 +281,26 @@ pub async fn new_connection(
         let mut channel = player.get_player_event_channel();
         async move {
             let mut pause_armed = pause_on_startup;
+            let mut unavailable_streak = UnavailableStreak::default();
             while let Some(event) = channel.recv().await {
+                match unavailable_streak.record(&event) {
+                    StreakSignal::Trip => {
+                        tracing::error!(
+                            tracks = UNAVAILABLE_STREAK_LIMIT,
+                            "Stopping the integrated player: Spotify could not load {UNAVAILABLE_STREAK_LIMIT} tracks in a row"
+                        );
+                        state.player.write().integrated_player_halt = Some(
+                            IntegratedPlayerHalt::UnavailableTracks(UNAVAILABLE_STREAK_LIMIT),
+                        );
+                        client.stop_integrated_player();
+                        continue;
+                    }
+                    StreakSignal::Reset => {
+                        state.player.write().integrated_player_halt = None;
+                    }
+                    StreakSignal::Unchanged => {}
+                }
+
                 // Suppress Spotify's auto-resume of the previous session on
                 // startup. The `librespot` connect transfer finalizes the
                 // play state asynchronously, so a single reactive pause is not
@@ -322,4 +390,87 @@ pub async fn new_connection(
     tracing::info!("New streaming connection has been established!");
 
     Ok(spirc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track() -> SpotifyUri {
+        SpotifyUri::from_uri("spotify:track:4uLU6hMCjMI75M1A2tKUQC").expect("valid track URI")
+    }
+
+    fn unavailable() -> player::PlayerEvent {
+        player::PlayerEvent::Unavailable {
+            play_request_id: 1,
+            track_id: track(),
+        }
+    }
+
+    fn playing() -> player::PlayerEvent {
+        player::PlayerEvent::Playing {
+            play_request_id: 1,
+            track_id: track(),
+            position_ms: 0,
+        }
+    }
+
+    fn record_all(
+        streak: &mut UnavailableStreak,
+        events: &[player::PlayerEvent],
+    ) -> Vec<StreakSignal> {
+        events.iter().map(|event| streak.record(event)).collect()
+    }
+
+    #[test]
+    fn trips_once_when_the_run_reaches_the_limit() {
+        let mut streak = UnavailableStreak::default();
+
+        let signals = record_all(
+            &mut streak,
+            &(0..8).map(|_| unavailable()).collect::<Vec<_>>(),
+        );
+
+        let trips = signals.iter().filter(|s| **s == StreakSignal::Trip).count();
+        assert_eq!(trips, 1);
+        assert_eq!(
+            signals[UNAVAILABLE_STREAK_LIMIT as usize - 1],
+            StreakSignal::Trip
+        );
+    }
+
+    #[test]
+    fn a_playing_track_ends_the_run() {
+        let mut streak = UnavailableStreak::default();
+        let mut events: Vec<_> = (1..UNAVAILABLE_STREAK_LIMIT)
+            .map(|_| unavailable())
+            .collect();
+        events.push(playing());
+        events.extend((1..UNAVAILABLE_STREAK_LIMIT).map(|_| unavailable()));
+
+        let signals = record_all(&mut streak, &events);
+
+        assert!(!signals.contains(&StreakSignal::Trip));
+        assert_eq!(
+            signals[UNAVAILABLE_STREAK_LIMIT as usize - 1],
+            StreakSignal::Reset
+        );
+    }
+
+    #[test]
+    fn other_events_leave_the_run_alone() {
+        let mut streak = UnavailableStreak::default();
+        let mut events: Vec<_> = (1..UNAVAILABLE_STREAK_LIMIT)
+            .map(|_| unavailable())
+            .collect();
+        events.push(player::PlayerEvent::Stopped {
+            play_request_id: 1,
+            track_id: track(),
+        });
+        events.push(unavailable());
+
+        let signals = record_all(&mut streak, &events);
+
+        assert_eq!(signals.last(), Some(&StreakSignal::Trip));
+    }
 }

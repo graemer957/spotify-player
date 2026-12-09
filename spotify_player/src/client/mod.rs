@@ -401,6 +401,18 @@ impl AppClient {
         Ok(())
     }
 
+    /// Shut the integrated player down and drop it, so it stays stopped until the next session
+    /// rebuild (`RestartIntegratedClient`) creates a new one.
+    #[cfg(feature = "streaming")]
+    pub fn stop_integrated_player(&self) {
+        let spirc = self.stream_conn.lock().take();
+        if let Some(spirc) = spirc {
+            if let Err(err) = spirc.shutdown() {
+                tracing::warn!("Failed to shut down the integrated player: {err:#}");
+            }
+        }
+    }
+
     /// Pause the integrated streaming client, if a connection exists.
     ///
     /// Returns `true` if a streaming connection was present and the pause
