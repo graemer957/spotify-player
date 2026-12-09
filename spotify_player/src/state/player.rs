@@ -40,6 +40,31 @@ pub struct PlayerState {
     /// Active when the integrated librespot player is streaming and the user
     /// started playback from a track-table context.
     pub custom_queue: Option<CustomQueue>,
+
+    /// Why the app stopped the integrated player, shown until a track loads again.
+    pub integrated_player_halt: Option<IntegratedPlayerHalt>,
+}
+
+/// A reason the app stopped the integrated player itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntegratedPlayerHalt {
+    /// `librespot` failed to load this many tracks in a row.
+    UnavailableTracks(u32),
+}
+
+impl IntegratedPlayerHalt {
+    /// The line shown in the playback window, naming `restart_key` when the restart command is bound.
+    pub fn message(self, restart_key: Option<&str>) -> String {
+        let restart = match restart_key {
+            Some(key) => format!("Press {key} to reconnect."),
+            None => "Run `RestartIntegratedClient` to reconnect.".to_string(),
+        };
+        match self {
+            Self::UnavailableTracks(count) => {
+                format!("Player stopped: Spotify couldn't load {count} tracks in a row. {restart}")
+            }
+        }
+    }
 }
 
 impl PlayerState {
@@ -276,5 +301,21 @@ mod tests {
         state.record_context_playback();
 
         assert!(state.context_playback.is_some());
+    }
+
+    #[test]
+    fn halt_message_names_the_bound_restart_key() {
+        assert_eq!(
+            IntegratedPlayerHalt::UnavailableTracks(5).message(Some("R")),
+            "Player stopped: Spotify couldn't load 5 tracks in a row. Press R to reconnect."
+        );
+    }
+
+    #[test]
+    fn halt_message_names_the_command_when_no_key_is_bound() {
+        assert_eq!(
+            IntegratedPlayerHalt::UnavailableTracks(5).message(None),
+            "Player stopped: Spotify couldn't load 5 tracks in a row. Run `RestartIntegratedClient` to reconnect."
+        );
     }
 }

@@ -3,10 +3,12 @@ use super::{
     Layout, Line, LineGauge, Modifier, Paragraph, PlaybackMetadata, Rect, SharedState, Span, Style,
     Text, UIStateGuard, Wrap,
 };
+#[cfg(feature = "streaming")]
+use crate::command::Command;
 #[cfg(feature = "image")]
 use crate::state::ImageRenderInfo;
 use crate::{
-    state::Track,
+    state::{IntegratedPlayerHalt, Track},
     ui::utils::{format_genres, to_bidi_string},
 };
 use rspotify::model::Id;
@@ -117,8 +119,15 @@ pub fn render_playback_window(
 
             if let Some(ref playback) = player.buffered_playback {
                 let context = player.playing_context_id();
-                let playback_text =
+                let mut playback_text =
                     construct_playback_text(ui, state, item, playback, context.as_ref());
+                if let Some(halt) = player.integrated_player_halt {
+                    put_halt_message(
+                        &mut playback_text,
+                        &config::get_config().app_config.playback_format,
+                        halt_message_line(ui, halt),
+                    );
+                }
                 let playback_desc = Paragraph::new(playback_text);
                 frame.render_widget(playback_desc, metadata_rect);
             }
@@ -173,6 +182,11 @@ pub fn render_playback_window(
                 .alignment(Alignment::Center),
             vertical_chunks[1],
         );
+    } else if let Some(halt) = player.integrated_player_halt {
+        frame.render_widget(
+            Paragraph::new(halt_message_line(ui, halt)).wrap(Wrap { trim: true }),
+            rect,
+        );
     } else {
         frame.render_widget(
             Paragraph::new(
@@ -185,6 +199,44 @@ pub fn render_playback_window(
     }
 
     other_rect
+}
+
+/// `halt`'s message, styled to stand out, naming the key bound to `RestartIntegratedClient`.
+fn halt_message_line(ui: &UIStateGuard, halt: IntegratedPlayerHalt) -> Line<'static> {
+    Line::styled(
+        halt.message(restart_key().as_deref()),
+        ui.theme.playback_error(),
+    )
+}
+
+/// The key sequence bound to `RestartIntegratedClient`, if any.
+#[cfg(feature = "streaming")]
+fn restart_key() -> Option<String> {
+    config::get_config()
+        .keymap_config
+        .keymaps
+        .iter()
+        .find(|keymap| keymap.command == Command::RestartIntegratedClient)
+        .map(|keymap| keymap.key_sequence.to_string())
+}
+
+/// Without streaming there is no integrated player to restart.
+#[cfg(not(feature = "streaming"))]
+fn restart_key() -> Option<String> {
+    None
+}
+
+/// Put `message` in place of the line `format_str` shows the album on, or of the second line when
+/// it shows no album, so the track line stays visible above it.
+fn put_halt_message(text: &mut Text<'static>, format_str: &str, message: Line<'static>) {
+    let index = format_str
+        .split('\n')
+        .position(|line| line.contains("{album}"))
+        .unwrap_or(1);
+    match text.lines.get_mut(index) {
+        Some(line) => *line = message,
+        None => text.lines.push(message),
+    }
 }
 
 fn split_rect_for_progress_bar(rect: Rect) -> (Rect, Rect) {
@@ -500,5 +552,54 @@ fn split_rect_for_playback_window(state: &SharedState, rect: Rect) -> (Rect, Rec
 
             (chunks[1], chunks[0])
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(lines: &[&str]) -> Text<'static> {
+        Text::from(
+            lines
+                .iter()
+                .map(|line| Line::raw(line.to_string()))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn plain(text: &Text<'_>) -> Vec<String> {
+        text.lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn halt_message_replaces_the_album_line() {
+        let mut playback = text(&["track", "album", "metadata"]);
+
+        put_halt_message(
+            &mut playback,
+            "{status} {track}\n{album} • {genres}\n{metadata}",
+            Line::raw("halted"),
+        );
+
+        assert_eq!(plain(&playback), ["track", "halted", "metadata"]);
+    }
+
+    #[test]
+    fn halt_message_takes_the_second_line_when_no_album_is_shown() {
+        let mut playback = text(&["track", "metadata"]);
+
+        put_halt_message(&mut playback, "{track}\n{metadata}", Line::raw("halted"));
+
+        assert_eq!(plain(&playback), ["track", "halted"]);
+    }
+
+    #[test]
+    fn halt_message_is_added_below_a_single_line_format() {
+        let mut playback = text(&["track"]);
+
+        put_halt_message(&mut playback, "{track}", Line::raw("halted"));
+
+        assert_eq!(plain(&playback), ["track", "halted"]);
     }
 }
