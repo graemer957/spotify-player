@@ -14,7 +14,10 @@ pub struct ContextPlayback {
     pub context_id: ContextId,
     pub playable_id: PlayableId<'static>,
     pub position: chrono::Duration,
+    pub duration: chrono::Duration,
     pub is_playing: bool,
+    /// When `position` was current, while the track is still playing on from it.
+    pub playing_since: Option<std::time::Instant>,
     pub repeat_state: rspotify::model::RepeatState,
     pub shuffle_state: bool,
 }
@@ -160,6 +163,24 @@ impl PlayerState {
         }
     }
 
+    /// Move the recorded position on by the time played since it was fetched, up to the end
+    /// of the track.
+    ///
+    /// Playback is fetched when it changes rather than continuously, so mid-track the recorded
+    /// position is where the track last started or resumed. Call this as the integrated
+    /// player goes away: the time after that is silence and must not count as played.
+    pub fn settle_context_position(&mut self, now: std::time::Instant) {
+        let Some(recorded) = self.context_playback.as_mut() else {
+            return;
+        };
+        let Some(since) = recorded.playing_since.take() else {
+            return;
+        };
+        let played = chrono::Duration::from_std(now.duration_since(since))
+            .expect("time since the last fetch fits a chrono duration");
+        recorded.position = (recorded.position + played).min(recorded.duration);
+    }
+
     /// Record the current playback as the context to restore from.
     ///
     /// A playback without a context keeps the record while it is for the same item: that is
@@ -169,7 +190,7 @@ impl PlayerState {
         let Some(playback) = self.playback.as_ref() else {
             return;
         };
-        let Some(playable_id) = playback.item.as_ref().and_then(playable_id) else {
+        let Some((playable_id, duration)) = playback.item.as_ref().and_then(playable) else {
             return;
         };
 
@@ -179,7 +200,11 @@ impl PlayerState {
                     context_id,
                     playable_id,
                     position: playback.progress.unwrap_or_default(),
+                    duration,
                     is_playing: playback.is_playing,
+                    playing_since: self
+                        .playback_last_updated_time
+                        .filter(|_| playback.is_playing),
                     repeat_state: playback.repeat_state,
                     shuffle_state: playback.shuffle_state,
                 });
@@ -197,11 +222,16 @@ impl PlayerState {
     }
 }
 
-fn playable_id(item: &rspotify::model::PlayableItem) -> Option<PlayableId<'static>> {
+/// The ID and duration of an item, or `None` for one without an ID.
+fn playable(
+    item: &rspotify::model::PlayableItem,
+) -> Option<(PlayableId<'static>, chrono::Duration)> {
     match item {
-        rspotify::model::PlayableItem::Track(track) => track.id.clone().map(PlayableId::Track),
+        rspotify::model::PlayableItem::Track(track) => {
+            Some((PlayableId::Track(track.id.clone()?), track.duration))
+        }
         rspotify::model::PlayableItem::Episode(episode) => {
-            Some(PlayableId::Episode(episode.id.clone()))
+            Some((PlayableId::Episode(episode.id.clone()), episode.duration))
         }
         rspotify::model::PlayableItem::Unknown(_) => None,
     }
@@ -238,7 +268,7 @@ mod tests {
             "progress_ms": progress_ms,
             "is_playing": is_playing,
             "item": {
-                "album": {}, "artists": [], "disc_number": 1, "duration_ms": 1000,
+                "album": {}, "artists": [], "disc_number": 1, "duration_ms": 300_000,
                 "explicit": false, "external_urls": {}, "href": null, "id": track_id,
                 "is_local": false, "name": "track", "preview_url": null,
                 "track_number": 1, "type": "track"
@@ -301,6 +331,69 @@ mod tests {
         state.record_context_playback();
 
         assert!(state.context_playback.is_some());
+    }
+
+    /// A state whose last playback was fetched `elapsed_secs` before the returned instant.
+    fn state_fetched_before(
+        playback: rspotify::model::CurrentPlaybackContext,
+        elapsed_secs: u64,
+    ) -> (PlayerState, std::time::Instant) {
+        let fetched_at = std::time::Instant::now();
+        let mut state = PlayerState {
+            playback: Some(playback),
+            playback_last_updated_time: Some(fetched_at),
+            ..Default::default()
+        };
+        state.record_context_playback();
+        let now = fetched_at + std::time::Duration::from_secs(elapsed_secs);
+        (state, now)
+    }
+
+    fn recorded_position_ms(state: &PlayerState) -> i64 {
+        let recorded = state.context_playback.as_ref().expect("recorded");
+        recorded.position.num_milliseconds()
+    }
+
+    #[test]
+    fn settling_counts_the_time_played_since_the_last_fetch() {
+        let (mut state, now) =
+            state_fetched_before(playback(TRACK_A, Some(ALBUM), 3_000, true), 148);
+
+        state.settle_context_position(now);
+
+        assert_eq!(recorded_position_ms(&state), 151_000);
+        assert!(state.context_playback.expect("recorded").is_playing);
+    }
+
+    #[test]
+    fn settling_leaves_a_paused_position_alone() {
+        let (mut state, now) =
+            state_fetched_before(playback(TRACK_A, Some(ALBUM), 231_000, false), 3_600);
+
+        state.settle_context_position(now);
+
+        assert_eq!(recorded_position_ms(&state), 231_000);
+    }
+
+    #[test]
+    fn settling_twice_counts_the_time_played_once() {
+        let (mut state, now) =
+            state_fetched_before(playback(TRACK_A, Some(ALBUM), 3_000, true), 30);
+
+        state.settle_context_position(now);
+        state.settle_context_position(now + std::time::Duration::from_secs(60));
+
+        assert_eq!(recorded_position_ms(&state), 33_000);
+    }
+
+    #[test]
+    fn settling_stops_at_the_end_of_the_track() {
+        let (mut state, now) =
+            state_fetched_before(playback(TRACK_A, Some(ALBUM), 295_000, true), 10);
+
+        state.settle_context_position(now);
+
+        assert_eq!(recorded_position_ms(&state), 300_000);
     }
 
     #[test]

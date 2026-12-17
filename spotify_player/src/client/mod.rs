@@ -328,6 +328,12 @@ impl AppClient {
                 .as_ref()
                 .is_some_and(|p| p.is_playing)
         });
+        if let Some(state) = state {
+            state
+                .player
+                .write()
+                .settle_context_position(std::time::Instant::now());
+        }
 
         let session = self.auth_config.session();
         let creds = auth::get_creds(&self.auth_config, reauth, true).context("get credentials")?;

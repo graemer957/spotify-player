@@ -289,9 +289,13 @@ pub async fn new_connection(
                             tracks = UNAVAILABLE_STREAK_LIMIT,
                             "Stopping the integrated player: Spotify could not load {UNAVAILABLE_STREAK_LIMIT} tracks in a row"
                         );
-                        state.player.write().integrated_player_halt = Some(
-                            IntegratedPlayerHalt::UnavailableTracks(UNAVAILABLE_STREAK_LIMIT),
-                        );
+                        {
+                            let mut player = state.player.write();
+                            player.integrated_player_halt = Some(
+                                IntegratedPlayerHalt::UnavailableTracks(UNAVAILABLE_STREAK_LIMIT),
+                            );
+                            player.settle_context_position(std::time::Instant::now());
+                        }
                         client.stop_integrated_player();
                         continue;
                     }
