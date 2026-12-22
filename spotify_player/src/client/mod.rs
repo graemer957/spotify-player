@@ -2220,4 +2220,55 @@ mod tests {
 
         assert!(matches!(playback.item, Some(PlayableItem::Track(_))));
     }
+
+    #[test]
+    fn recognises_a_playing_episode_without_a_language() {
+        let response = serde_json::json!({
+            "device": {
+                "id": "phone",
+                "is_active": true,
+                "is_private_session": false,
+                "is_restricted": false,
+                "name": "Phone",
+                "type": "Smartphone",
+                "volume_percent": 50
+            },
+            "repeat_state": "off",
+            "shuffle_state": false,
+            "context": null,
+            "timestamp": 0,
+            "progress_ms": 1000,
+            "is_playing": true,
+            "item": {
+                "description": "",
+                "duration_ms": 5_832_724,
+                "explicit": false,
+                "external_urls": {},
+                "href": "https://api.spotify.com/v1/episodes/1XU0nTe8psVvbSFkoEwIPP",
+                "id": "1XU0nTe8psVvbSFkoEwIPP",
+                "images": [],
+                "is_externally_hosted": false,
+                "is_playable": true,
+                "languages": ["en"],
+                "name": "Predictions 2023!",
+                "release_date": "2023-01-10",
+                "release_date_precision": "day",
+                "resume_point": { "fully_played": false, "resume_position_ms": 5_817_447 },
+                "show": {
+                    "id": "1OIFxTivR0D9clY3sZi4rA",
+                    "is_externally_hosted": false,
+                    "name": "Oxide and Friends"
+                },
+                "type": "episode"
+            },
+            "currently_playing_type": "episode",
+            "actions": { "disallows": {} }
+        });
+
+        let playback = parse_current_playback_response(&response.to_string())
+            .unwrap()
+            .unwrap();
+
+        assert!(matches!(playback.item, Some(PlayableItem::Episode(_))));
+    }
 }
