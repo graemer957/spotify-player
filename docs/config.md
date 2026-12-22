@@ -7,8 +7,8 @@
   - [Media control](#media-control)
   - [Player event hook command](#player-event-hook-command)
   - [Client id command](#client-id-command)
-  - [Device configurations](#device-configurations)
-  - [Layout configurations](#layout-configurations)
+  - [Device configurations](#device-configuration)
+  - [Layout configurations](#layout-configuration)
 - [Themes](#themes)
   - [Use script to add theme](#use-script-to-add-theme)
   - [Palette](#palette)
@@ -293,7 +293,7 @@ The [`theme_parse`](../scripts/theme_parse) Python script (requires `toml` and `
 
 Example:
 
-```
+```bash
 ./theme_parse "iTerm2 Solarized Dark" "solarized_dark" >> ~/.config/spotify-player/theme.toml
 ```
 
@@ -355,7 +355,7 @@ command = { SeekBackward = { } }
 key_sequence = "Q"
 ```
 
-A complete list of actions is available [here](../README.md#actions).
+See the [complete list of actions](../README.md#actions).
 
 ## Actions
 
