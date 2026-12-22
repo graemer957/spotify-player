@@ -86,6 +86,7 @@ When fixing no-feature clippy warnings, you may need `#[allow(dead_code)]` / `#[
 - Add context with `.context("...")` / `.with_context(|| ...)`; early-exit with `anyhow::bail!("...")`.
 - Format error chains with `{err:#}` (alternate Display), never `{err}`.
 - At async task boundaries, log and continue — never let one failure crash a long-running task:
+
   ```rust
   if let Err(err) = do_something().await {
       tracing::error!("Failed to ...: {err:#}");
