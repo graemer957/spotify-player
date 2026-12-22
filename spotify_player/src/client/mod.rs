@@ -430,11 +430,22 @@ impl AppClient {
                     playback.shuffle_state = shuffle;
                 }
                 let device_id = playback.as_ref().and_then(|p| p.device_id.as_deref());
+                let repeat_album = p.is_album() && config::get_config().app_config.repeat_albums;
                 self.start_playback(p, device_id).await?;
                 // For some reasons, when starting a new playback, the integrated `spotify_player`
                 // client doesn't respect the initial shuffle state, so we need to manually update the state
                 if let Some(ref playback) = playback {
                     self.shuffle(playback.shuffle_state, device_id).await?;
+                }
+                // Starting a playback resets the player's repeat, so this has to come after it.
+                // The album is already playing, so a failure here doesn't fail the request.
+                if repeat_album {
+                    if let Err(err) = self
+                        .repeat(rspotify::model::RepeatState::Context, device_id)
+                        .await
+                    {
+                        tracing::warn!("Failed to turn on repeat for the album: {err:#}");
+                    }
                 }
                 return Ok(None);
             }

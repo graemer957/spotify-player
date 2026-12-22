@@ -144,6 +144,9 @@ pub struct AppConfig {
     /// management.
     pub custom_queue: bool,
 
+    /// Turn on context repeat whenever an album is started.
+    pub repeat_albums: bool,
+
     pub enable_relative_line_number: bool,
 
     /// Seconds after the last lyrics scroll before the lyrics page follows the playing line again.
@@ -469,6 +472,8 @@ impl Default for AppConfig {
             enable_mouse_scroll_volume: false,
 
             custom_queue: true,
+
+            repeat_albums: true,
 
             enable_relative_line_number: false,
 

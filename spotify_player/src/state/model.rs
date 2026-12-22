@@ -701,6 +701,21 @@ impl TracksId {
 }
 
 impl Playback {
+    /// Whether this starts an album, as opposed to another context or a list of tracks.
+    pub fn is_album(&self) -> bool {
+        match self {
+            Playback::Context(ContextId::Album(_), _) => true,
+            Playback::Context(
+                ContextId::Playlist(_)
+                | ContextId::Artist(_)
+                | ContextId::Tracks(_)
+                | ContextId::Show(_),
+                _,
+            )
+            | Playback::URIs(..) => false,
+        }
+    }
+
     /// creates new playback with a specified offset based on the current playback
     pub fn uri_offset(&self, uri: String, limit: usize) -> Self {
         match self {
@@ -772,5 +787,31 @@ impl From<librespot_metadata::lyrics::Lyrics> for Lyrics {
             .collect::<Vec<_>>();
         lines.sort_by_key(|l| l.0);
         Self { lines, synced }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AlbumId, ContextId, Playback, PlaylistId, TrackId};
+
+    const ID: &str = "4d3COKgFHlj1xVmMMvy3Bv";
+    const TRACK_URI: &str = "spotify:track:7CRYxZAPZgfba4Gp9QpIGB";
+
+    #[test]
+    fn choosing_a_track_in_an_album_starts_the_album() {
+        let album = ContextId::Album(AlbumId::from_id(ID).unwrap());
+
+        assert!(Playback::Context(album, None)
+            .uri_offset(TRACK_URI.to_string(), 50)
+            .is_album());
+    }
+
+    #[test]
+    fn playlists_and_loose_tracks_are_not_albums() {
+        let playlist = ContextId::Playlist(PlaylistId::from_id(ID).unwrap());
+        let track = TrackId::from_uri(TRACK_URI).unwrap();
+
+        assert!(!Playback::Context(playlist, None).is_album());
+        assert!(!Playback::URIs(vec![track.into()], None).is_album());
     }
 }
